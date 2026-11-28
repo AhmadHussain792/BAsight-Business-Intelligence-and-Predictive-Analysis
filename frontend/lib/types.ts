@@ -66,9 +66,12 @@ export interface DatasetResponse {
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  // machine-readable code the backend attaches to LLM failures, e.g. "llm_quota_exhausted"
+  code: string | null;
+  constructor(message: string, status: number, code: string | null = null) {
     super(message);
     this.status = status;
+    this.code = code;
     this.name = "ApiError";
   }
 }
@@ -129,4 +132,5 @@ export interface ChatTurn {
   response: ChatResponse | null;
   isLoading: boolean;
   errorMessage: string | null;
+  errorCode: string | null;
 }

@@ -47,7 +47,7 @@ export default function ChatFeed({ datasetId, currencyColumns }: ChatFeedProps) 
       if (!trimmed || isBusy) return;
 
       const id = makeId();
-      setTurns((prev) => [...prev, { id, question: trimmed, response: null, isLoading: true, errorMessage: null }]);
+      setTurns((prev) => [...prev, { id, question: trimmed, response: null, isLoading: true, errorMessage: null, errorCode: null }]);
       setInput("");
       setIsBusy(true);
 
@@ -56,7 +56,10 @@ export default function ChatFeed({ datasetId, currencyColumns }: ChatFeedProps) 
         setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, response, isLoading: false } : t)));
       } catch (err) {
         const message = err instanceof ApiError ? err.message : "Something went wrong reaching the assistant.";
-        setTurns((prev) => prev.map((t) => (t.id === id ? { ...t, isLoading: false, errorMessage: message } : t)));
+        const code = err instanceof ApiError ? err.code : null;
+        setTurns((prev) =>
+          prev.map((t) => (t.id === id ? { ...t, isLoading: false, errorMessage: message, errorCode: code } : t))
+        );
       } finally {
         setIsBusy(false);
       }

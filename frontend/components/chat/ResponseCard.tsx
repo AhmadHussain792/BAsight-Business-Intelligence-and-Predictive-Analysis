@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Gauge } from "lucide-react";
 import { ChatToolCall, ChatTurn, CustomAnalysisData, QueryMetricData, SimulateScenarioData } from "@/lib/types";
 import Reveal from "../Reveal";
 import InlineMetric from "./InlineMetric";
@@ -59,6 +59,25 @@ function pickVisuals(toolCalls: ChatToolCall[], currencyColumns: Set<string>): V
   return visuals;
 }
 
+const LIMIT_TITLES: Record<string, string> = {
+  llm_quota_exhausted: "AI usage limit reached",
+  llm_credits_exhausted: "AI credits used up",
+};
+
+// quota / credit problems aren't the user's fault or a bug, so they get a calmer
+// notice than the red error box, with the backend's plain-English explanation
+function LimitNotice({ title, message }: { title: string; message: string }) {
+  return (
+    <div className="flex items-start gap-3 border border-signal/40 bg-signal/10 px-4 py-3">
+      <Gauge size={16} className="mt-0.5 shrink-0 text-signal" />
+      <div>
+        <p className="font-mono text-xs font-bold uppercase tracking-wide text-signal">{title}</p>
+        <p className="mt-1 font-mono text-xs leading-relaxed text-paper/75">{message}</p>
+      </div>
+    </div>
+  );
+}
+
 function LoadingLine() {
   return (
     <div className="mt-3 flex items-center gap-2 font-mono text-xs text-paper/40">
@@ -77,7 +96,9 @@ export default function ResponseCard({ turn, currencyColumns }: ResponseCardProp
       <p className="font-display text-xl font-bold leading-snug text-paper sm:text-2xl">{turn.question}</p>
 
       <div className="mt-4">
-        {turn.errorMessage ? (
+        {turn.errorMessage && turn.errorCode && LIMIT_TITLES[turn.errorCode] ? (
+          <LimitNotice title={LIMIT_TITLES[turn.errorCode]} message={turn.errorMessage} />
+        ) : turn.errorMessage ? (
           <div className="flex items-start gap-2 border border-brick/40 bg-brick/10 px-4 py-3 font-mono text-xs text-brick">
             <AlertTriangle size={14} className="mt-0.5 shrink-0" />
             <span>{turn.errorMessage}</span>

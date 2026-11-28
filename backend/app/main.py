@@ -1,5 +1,8 @@
-from fastapi import Depends, FastAPI, HTTPException, UploadFile
+import logging
+
+from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .config import settings
 from .ingestion import EmptyFileError, UnsupportedFileError, clean_dataframe, read_uploaded_file
@@ -8,6 +11,7 @@ from .models import ChatRequest, ChatResponse, ChatToolCall, DatasetListItem, Da
 from .schema_detection import build_column_schema, build_data_quality_report, detect_core_columns
 from .storage import DatasetNotFoundError, dataset_store
 from .agent.conversation_store import conversation_store
+from .agent.llm_errors import LLMServiceError, to_service_error
 from .agent.llm_factory import get_llm_client
 from .agent.orchestrator import run_agent_turn
 
@@ -17,6 +21,8 @@ app = FastAPI(
     description="Data ingestion, cleaning, schema detection, and insights for the SME analytics platform.",
 )
 
+logger = logging.getLogger(__name__)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -24,6 +30,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# a failed LLM call (quota used up, credits finished, outage) reaches the client as
+# {"detail": <friendly message>, "error_code": <machine code>} so the frontend can
+# show a proper notice instead of the provider's raw JSON
+@app.exception_handler(LLMServiceError)
+async def llm_service_error_handler(_request: Request, exc: LLMServiceError):
+    headers = {"Retry-After": "60"} if exc.status_code == 429 else None
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.message, "error_code": exc.error_code},
+        headers=headers,
+    )
 
 
 def _record_to_response(dataset_id: str) -> DatasetResponse:
@@ -166,10 +185,13 @@ def chat_with_dataset(dataset_id: str, request: ChatRequest, llm=Depends(get_llm
     history = conversation_store.get_history(dataset_id)
     try:
         result = run_agent_turn(llm, record, history, request.message)
-    except Exception as exc:  
-        # a request-time LLM call failure (auth, network, quota) should reach the client as a clean 503
-        # availability problem from the caller's point of view, not a client error.
-        raise HTTPException(status_code=503, detail=f"Chat is temporarily unavailable: {exc}") from exc
+    except Exception as exc:
+        # a request-time LLM call failure (auth, network, quota, credits) is classified into a clean,
+        # user-facing error; the raw provider error is only logged, never sent to the browser.
+        # history isn't saved, so a failed turn leaves the conversation as it was before it
+        service_error = to_service_error(exc)
+        logger.warning("Chat LLM call failed (%s): %r", service_error.error_code, exc)
+        raise service_error from exc
 
     conversation_store.save_history(dataset_id, result.messages)
 
